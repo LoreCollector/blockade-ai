@@ -6,14 +6,12 @@ let state,history=[],mode='move',orient='h',busy=false,recommendation=null;
 const key=(x,y)=>`${x},${y}`;
 function fresh(){return {p:[[4,0],[4,7]],walls:[8,8],h:new Set(),v:new Set(),turn:0,depth:0}}
 function edgeBlocked(s,x,y,dx,dy){
- // A horizontal wall spans two columns and blocks vertical movement
- // across the same row boundary in BOTH columns.
- if(dx===0&&dy===1)return s.h.has(key(x,y))||s.h.has(key(x-1,y));
- if(dx===0&&dy===-1)return s.h.has(key(x,y-1))||s.h.has(key(x-1,y-1));
- // A vertical wall spans two rows and blocks horizontal movement
- // across the same column boundary in BOTH rows.
- if(dx===1&&dy===0)return s.v.has(key(x,y))||s.v.has(key(x,y-1));
- if(dx===-1&&dy===0)return s.v.has(key(x-1,y))||s.v.has(key(x-1,y-1));
+ // Walls are two-edge barriers. Check both constituent edges, not just the
+ // anchor square: this is the important second-half collision check.
+ if(dx===0&&dy===1) return s.h.has(key(x,y)) || s.h.has(key(x-1,y));
+ if(dx===0&&dy===-1) return s.h.has(key(x,y-1)) || s.h.has(key(x-1,y-1));
+ if(dx===1&&dy===0) return s.v.has(key(x,y)) || s.v.has(key(x,y-1));
+ if(dx===-1&&dy===0) return s.v.has(key(x-1,y)) || s.v.has(key(x-1,y-1));
  return true;
 }
 const inside=(x,y)=>x>=0&&x<W&&y>=0&&y<H;
@@ -29,29 +27,80 @@ function winner(s){if(s.p[0][1]===H-1)return 0;if(s.p[1][1]===0)return 1;return 
 function apply(s,a){const n={p:s.p.map(p=>p.slice()),walls:s.walls.slice(),h:new Set(s.h),v:new Set(s.v),turn:1-s.turn,depth:s.depth+1};if(a.t==='p'){const [x,y]=dest(s,a.d);n.p[s.turn]=[x,y]}else{(a.o==='h'?n.h:n.v).add(key(a.x,a.y));n.walls[s.turn]--}return n}
 function dist(s,player){const start=s.p[player],goal=player===0?H-1:0,q=[[...start,0]],seen=new Set([key(...start)]);for(let i=0;i<q.length;i++){const [x,y,d]=q[i];if(y===goal)return d;for(const [dx,dy] of [[0,1],[0,-1],[1,0],[-1,0]]){const nx=x+dx,ny=y+dy,k=key(nx,ny);if(inside(nx,ny)&&!edgeBlocked(s,x,y,dx,dy)&&!seen.has(k)){seen.add(k);q.push([nx,ny,d+1])}}}return 99}
 function evaluate(s,me){const win=winner(s);if(win===me)return 1000;if(win===1-me)return -1000;const my=dist(s,me),opp=dist(s,1-me);return (opp-my)*1.6+(s.walls[me]-s.walls[1-me])*.12}
-function aiChoose(player=state.turn){const actions=legalActions(state);if(!actions.length)return null;const level=document.getElementById('aiLevel').value;const limit=level==='quick'?24:level==='deep'?actions.length:60;let candidates=actions;if(actions.length>limit){const pawn=actions.filter(a=>a.t==='p'),walls=actions.filter(a=>a.t==='w');candidates=pawn.concat(walls.filter((a,i)=>i%Math.ceil(walls.length/Math.max(1,limit-pawn.length))===0).slice(0,limit-pawn.length))}
- let best=null,bestScore=-Infinity;for(const a of candidates){const n=apply(state,a);let score=evaluate(n,player);if(a.t==='w'){const before=evaluate(state,player);score+=(score-before)*.35}if(a.t==='p')score+=.025;if(score>bestScore){bestScore=score;best=a}}return {action:best,score:bestScore,considered:candidates.length,total:actions.length}}
-function actionText(a){if(!a)return 'No legal move';if(a.t==='p'){const names=['up','down','left','right','up-left','up-right','down-left','down-right'];return `Move ${names[DIRS.findIndex(d=>d[0]===a.d[0]&&d[1]===a.d[1])]}`}return `Place ${a.o==='h'?'horizontal':'vertical'} wall at (${a.x+1}, ${a.y+1})`}
+function actionText(a){
+ if(!a)return 'No legal move';
+ if(a.t==='p'){
+  const [x,y]=dest(state,a.d);
+  return `Move to row ${H-y}, column ${x+1}`;
+ }
+ // User-facing coordinates are counted from the top-left of the visible board.
+ if(a.o==='h'){
+  const upperRow=H-2-a.y, lowerRow=upperRow+1;
+  return `Place a horizontal wall above squares (row ${lowerRow+1}, column ${a.x+1}) and (row ${lowerRow+1}, column ${a.x+2})`;
+ }
+ const topRow=H-a.y-2, bottomRow=topRow+1, rightCol=a.x+2;
+ return `Place a vertical wall to the left of squares (row ${topRow+1}, column ${rightCol}) and (row ${bottomRow+1}, column ${rightCol})`;
+}
+function winChanceFromBlueScore(score){return 100/(1+Math.exp(-score/4.8))}
+function rankActions(){
+ const actions=legalActions(state), base=winChanceFromBlueScore(evaluate(state,0));
+ const ranked=actions.map(a=>{
+  const next=apply(state,a), score=evaluate(next,0), rating=score/1.6, chance=winChanceFromBlueScore(score);
+  return {action:a,score,rating,chance,delta:chance-base,description:actionText(a)};
+ });
+ ranked.sort((a,b)=>state.turn===0?b.score-a.score:a.score-b.score);
+ return ranked;
+}
+function showAnalysis(){
+ const ranked=rankActions().slice(0,5), box=document.getElementById('candidates');
+ box.innerHTML='';
+ const side=state.turn===0?'Blue':'Red';
+ document.getElementById('analysis').innerHTML=`<strong>Top ${ranked.length} moves for ${side}</strong><br>Ratings are from Blue's perspective: positive favors Blue; negative favors Red. Win-rate figures are heuristic estimates, not measured or calibrated probabilities.`;
+ ranked.forEach((item,i)=>{
+  const b=document.createElement('button');b.className='candidate';
+  const sign=item.rating>0?'+':'';
+  const deltaSign=item.delta>0?'+':'';
+  b.innerHTML=`<b>${i+1}. ${item.description}</b><br><span class="muted">Rating ${sign}${item.rating.toFixed(2)} · Blue win estimate ${item.chance.toFixed(1)}% (${deltaSign}${item.delta.toFixed(1)} pp)</span>`;
+  b.onclick=()=>{const a=item.action;play(a)};box.appendChild(b);
+ });
+ if(!ranked.length)box.textContent='No legal moves available.';
+}
 function snapshot(){history.push({p:state.p.map(p=>p.slice()),walls:state.walls.slice(),h:new Set(state.h),v:new Set(state.v),turn:state.turn,depth:state.depth})}
-function play(a){if(busy||winner(state)!==-1)return;snapshot();state=apply(state,a);recommendation=null;draw();if(winner(state)!==-1){showWinner();return}if(state.turn===1){busy=true;setTimeout(()=>{const result=aiChoose();if(result){snapshot();state=apply(state,result.action);document.getElementById('analysis').innerHTML=`<strong>${actionText(result.action)}</strong><br>Route evaluation: ${result.score.toFixed(2)} · considered ${result.considered} of ${result.total} legal moves.`}busy=false;draw();if(winner(state)!==-1)showWinner()},220)}}
+function runAiTurn(){
+ if(document.getElementById('gameMode').value!=='ai'||state.turn!==1||busy||winner(state)!==-1)return;
+ busy=true;draw();setTimeout(()=>{
+  const ranked=rankActions(), result=ranked[0];
+  if(result){const description=actionText(result.action);snapshot();state=apply(state,result.action);document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${description}<br>Rating ${result.rating>=0?'+':''}${result.rating.toFixed(2)} · heuristic Blue win estimate ${result.chance.toFixed(1)}%.`}
+  busy=false;draw();if(winner(state)!==-1)showWinner();
+ },180);
+}
+function play(a){
+ if(busy||winner(state)!==-1)return;
+ snapshot();state=apply(state,a);recommendation=null;draw();
+ if(winner(state)!==-1){showWinner();return}
+ runAiTurn();
+}
 function showWinner(){const w=winner(state);document.getElementById('gameState').textContent=`Player ${w+1} wins`;document.getElementById('analysis').innerHTML=`<strong>Player ${w+1} wins!</strong><br>The game is over. Start a new game to play again.`}
 function draw(){const dpr=window.devicePixelRatio||1,rect=canvas.getBoundingClientRect();canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);const cw=rect.width/W,ch=rect.height/H;ctx.clearRect(0,0,rect.width,rect.height);
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){ctx.fillStyle=(x+y)%2?'#e8edf2':'#dce4eb';ctx.fillRect(x*cw,y*ch,cw,ch);ctx.strokeStyle='#aab8c5';ctx.lineWidth=1;ctx.strokeRect(x*cw,y*ch,cw,ch)}
  // walls drawn across the shared edge between adjacent squares
  for(const k of state.h){const [x,y]=k.split(',').map(Number);ctx.fillStyle='#34485d';ctx.fillRect(x*cw+1,(H-1-y)*ch-5,2*cw-2,10)}
  for(const k of state.v){const [x,y]=k.split(',').map(Number);ctx.fillStyle='#34485d';ctx.fillRect((x+1)*cw-5,(H-y-2)*ch+1,10,2*ch-2)}
- const legal=state.turn===0&&!busy?legalActions(state).filter(a=>a.t==='p'):[];if(mode==='move')for(const a of legal){const [x,y]=dest(state,a.d);ctx.beginPath();ctx.fillStyle='#51b889';ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.105,0,Math.PI*2);ctx.fill()}
+ if(recommendation&&recommendation.t==='w'){ctx.fillStyle='#e4a93f';if(recommendation.o==='h')ctx.fillRect(recommendation.x*cw+1,(H-1-recommendation.y)*ch-5,2*cw-2,10);else ctx.fillRect((recommendation.x+1)*cw-5,(H-recommendation.y-2)*ch+1,10,2*ch-2)}
+ const legal=!busy?legalActions(state).filter(a=>a.t==='p'):[];if(mode==='move')for(const a of legal){const [x,y]=dest(state,a.d);ctx.beginPath();ctx.fillStyle='#51b889';ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.105,0,Math.PI*2);ctx.fill()}
  if(recommendation&&recommendation.t==='p'){const [x,y]=dest(state,recommendation.d);ctx.strokeStyle='#e4a93f';ctx.lineWidth=4;ctx.beginPath();ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.28,0,Math.PI*2);ctx.stroke()}
  state.p.forEach((p,i)=>{const [x,y]=p;ctx.beginPath();ctx.fillStyle=i===0?'#2785d4':'#e65d65';ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.29,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.fillStyle='#ffffff88';ctx.arc((x+.5)*cw-cw*.07,(H-y-.5)*ch-ch*.08,Math.min(cw,ch)*.07,0,Math.PI*2);ctx.fill()});
- document.getElementById('p1walls').innerHTML=`${state.walls[0]} <span class="small">walls</span>`;document.getElementById('p2walls').innerHTML=`${state.walls[1]} <span class="small">walls</span>`;document.getElementById('turnLabel').innerHTML=winner(state)!==-1?'Game finished':state.turn===0?'Your turn · <b style="color:var(--blue)">Player 1</b>':'AI thinking · <b style="color:var(--red)">Player 2</b>';document.getElementById('gameState').textContent=busy?'AI thinking':`Turn ${Math.floor(state.depth/2)+1}`;document.getElementById('undo').disabled=!history.length||busy;document.getElementById('recommend').disabled=busy||state.turn!==0||winner(state)!==-1;
+ document.getElementById('p1walls').innerHTML=`${state.walls[0]} <span class="small">walls</span>`;document.getElementById('p2walls').innerHTML=`${state.walls[1]} <span class="small">walls</span>`;const local=document.getElementById('gameMode').value==='local';document.getElementById('turnLabel').innerHTML=winner(state)!==-1?'Game finished':busy?'AI thinking':local?(state.turn===0?'Player 1 · <b style="color:var(--blue)">Blue to move</b>':'Player 2 · <b style="color:var(--red)">Red to move</b>'):(state.turn===0?'Your turn · <b style="color:var(--blue)">Player 1</b>':'AI thinking · <b style="color:var(--red)">Player 2</b>');document.getElementById('gameState').textContent=busy?'AI thinking':`Turn ${Math.floor(state.depth/2)+1}`;document.getElementById('undo').disabled=!history.length||busy;document.getElementById('recommend').disabled=busy||winner(state)!==-1;document.getElementById('analyze').disabled=busy||winner(state)!==-1;
 }
-function clickBoard(e){if(busy||state.turn!==0||winner(state)!==-1)return;const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),row=Math.floor((e.clientY-r.top)/r.height*H),y=H-1-row;if(mode==='move'){const a=legalActions(state).find(a=>a.t==='p'&&dest(state,a.d).join(',')===`${x},${y}`);if(a)play(a)}else{const a={t:'w',x,y,o:orient};if(wallLegal(state,x,y,orient))play(a);else document.getElementById('analysis').textContent='That wall position is not legal. Try another anchor.'}}
+function clickBoard(e){if(busy||(document.getElementById('gameMode').value==='ai'&&state.turn===1)||winner(state)!==-1)return;const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),row=Math.floor((e.clientY-r.top)/r.height*H),y=H-1-row;if(mode==='move'){const a=legalActions(state).find(a=>a.t==='p'&&dest(state,a.d).join(',')===`${x},${y}`);if(a)play(a)}else{const a={t:'w',x,y,o:orient};if(wallLegal(state,x,y,orient))play(a);else document.getElementById('analysis').textContent='That wall position is not legal. Try another anchor.'}}
 canvas.addEventListener('click',clickBoard);window.addEventListener('resize',draw);
 document.getElementById('moveMode').onclick=()=>setMode('move');document.getElementById('wallMode').onclick=()=>setMode('wall');document.getElementById('horizontal').onclick=()=>setOrient('h');document.getElementById('vertical').onclick=()=>setOrient('v');
 function setMode(m){mode=m;document.getElementById('moveMode').classList.toggle('active',m==='move');document.getElementById('wallMode').classList.toggle('active',m==='wall');document.getElementById('hint').textContent=m==='move'?'Click a green-marked square to move.':'Click a wall anchor near the square where you want to place the barrier.';draw()}
 function setOrient(o){orient=o;document.getElementById('horizontal').classList.toggle('active',o==='h');document.getElementById('vertical').classList.toggle('active',o==='v')}
-document.getElementById('recommend').onclick=()=>{const r=aiChoose();if(!r)return;recommendation=r.action;draw();document.getElementById('analysis').innerHTML=`<strong>Suggested: ${actionText(r.action)}</strong><br>Evaluation: ${r.score.toFixed(2)} · examined ${r.considered} of ${r.total} legal moves. This is a heuristic recommendation, not the neural network's output.`};
-document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last turn undone.';draw()};
+document.getElementById('recommend').onclick=()=>{const r=rankActions()[0];if(!r)return;recommendation=r.action;draw();document.getElementById('analysis').innerHTML=`<strong>Best suggestion for ${state.turn===0?'Blue':'Red'}:</strong><br>${actionText(r.action)}<br>Rating ${r.rating>=0?'+':''}${r.rating.toFixed(2)} · heuristic Blue win estimate ${r.chance.toFixed(1)}%.`;};
+document.getElementById('analyze').onclick=showAnalysis;
+document.getElementById('gameMode').onchange=()=>{recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Analyze the current position or continue playing.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
+document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(document.getElementById('gameMode').value==='ai'&&state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last move undone.';document.getElementById('candidates').innerHTML='';draw()};
 document.getElementById('restart').onclick=()=>{state=fresh();history=[];busy=false;recommendation=null;document.getElementById('analysis').textContent='New game started. Your move.';draw()};
 state=fresh();setOrient('h');draw();
 })();

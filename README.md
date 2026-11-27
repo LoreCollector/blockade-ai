@@ -1,20 +1,18 @@
-# Blockade AI — Browser Edition
+# Blockade AI — Browser Edition v0.7
 
-A static browser implementation of the 9×8 Blockade game.
+This is a static GitHub Pages website. Replace the repository's `index.html` and `app.js` with these files and commit the changes. Keep the same repository and Pages URL.
 
-## Run locally
-Open `index.html` in a browser.
+## Changes in v0.7
+- Reworked two-segment wall-edge collision checks and verified both halves of horizontal and vertical walls in both movement directions.
+- Added a mode selector: Play against AI or Two players (local).
+- Added Top 5 move analysis for the player whose turn it is.
+- Candidate ratings use a Blue-positive / Red-negative scale. Win percentages and percentage-point changes are heuristic estimates derived from route distances and remaining walls; they are not calibrated or measured win rates.
+- Wall suggestions now name the two exact squares spanned, using row/column coordinates counted from the top-left of the visible board.
+- Clicking a candidate plays that move. Best-move suggestions highlight the destination or wall.
+- Undo in local two-player mode undoes one move; in AI mode it undoes the previous player/AI turn pair.
 
-## Publish with GitHub Pages
-1. Create a **public** GitHub repository named `blockade-ai`.
-2. Upload `index.html`, `app.js`, and this README to the repository root.
-3. Open **Settings → Pages**.
-4. Under **Build and deployment**, choose **Deploy from a branch**.
-5. Choose branch `main`, folder `/(root)`, then Save.
-6. Wait for GitHub Pages to publish the site. The URL will be shown in Settings → Pages.
+## Publish updates
+In the existing GitHub repository, upload/replace `index.html`, `app.js`, and `README.md` in the repository root, then commit. GitHub Pages will publish the update at the same URL. If the old version remains cached, hard-refresh with Cmd+Shift+R.
 
-## Updating the site
-Replace the changed files in the repository and commit the changes. GitHub Pages republishes the site automatically; the URL stays the same. A visitor may need to refresh the page. If an old script remains cached, use a hard refresh (Cmd+Shift+R).
-
-## Current build
-Browser rules build v0.6.2. This is a route-aware heuristic opponent; the PyTorch `best.pt` checkpoint is not running in the browser yet.
+## Important limitation
+This browser build still uses a route-distance heuristic, not the PyTorch `best.pt` neural checkpoint or the MCTS implementation. The win-rate display is explicitly an estimate and should not be treated as an actual calibrated probability.
