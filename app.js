@@ -42,6 +42,15 @@ function actionText(a){
  return `Place a vertical wall to the left of squares (row ${topRow+1}, column ${rightCol}) and (row ${bottomRow+1}, column ${rightCol})`;
 }
 function winChanceFromBlueScore(score){return 100/(1+Math.exp(-score/4.8))}
+function engineUrl(){return (document.getElementById('engineUrl').value||'').trim().replace(/\/$/,'')}
+function serialState(){return {p:state.p,walls:state.walls,h:[...state.h],v:[...state.v],turn:state.turn,depth:state.depth}}
+function setEvalBar(blueChance,source='heuristic'){
+ const p=Math.max(0,Math.min(100,blueChance));
+ document.getElementById('evalBlue').style.height=p+'%';document.getElementById('evalRed').style.height=(100-p)+'%';
+ document.getElementById('evalLabel').textContent=(p>=55?'Blue +'+(p-50).toFixed(0):p<=45?'Red +'+(50-p).toFixed(0):'Even position')+' · '+source;
+}
+async function callNeural(endpoint){const url=engineUrl();if(!url)throw new Error('No neural engine server address has been saved.');const response=await fetch(url+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:serialState()})});if(!response.ok)throw new Error('Engine server returned HTTP '+response.status);return await response.json()}
+
 function rankActions(){
  const actions=legalActions(state), base=winChanceFromBlueScore(evaluate(state,0));
  const ranked=actions.map(a=>{
@@ -51,29 +60,38 @@ function rankActions(){
  ranked.sort((a,b)=>state.turn===0?b.score-a.score:a.score-b.score);
  return ranked;
 }
-function showAnalysis(){
- const ranked=rankActions().slice(0,5), box=document.getElementById('candidates');
- box.innerHTML='';
- const side=state.turn===0?'Blue':'Red';
- document.getElementById('analysis').innerHTML=`<strong>Top ${ranked.length} moves for ${side}</strong><br>Ratings are from Blue's perspective: positive favors Blue; negative favors Red. Win-rate figures are heuristic estimates, not measured or calibrated probabilities.`;
- ranked.forEach((item,i)=>{
-  const b=document.createElement('button');b.className='candidate';
-  const sign=item.rating>0?'+':'';
-  const deltaSign=item.delta>0?'+':'';
-  b.innerHTML=`<b>${i+1}. ${item.description}</b><br><span class="muted">Rating ${sign}${item.rating.toFixed(2)} · Blue win estimate ${item.chance.toFixed(1)}% (${deltaSign}${item.delta.toFixed(1)} pp)</span>`;
-  b.onclick=()=>{const a=item.action;play(a)};box.appendChild(b);
- });
+async function showAnalysis(){
+ const box=document.getElementById('candidates');box.innerHTML='';document.getElementById('analysis').textContent='Analyzing position…';
+ if(engineUrl()){
+  try{const data=await callNeural('/analyze');renderCandidates(data.moves||[],data.blue_value,data.engine||'Neural MCTS');document.getElementById('analysis').innerHTML='<strong>Neural network + Monte Carlo Tree Search</strong><br>Candidate moves are ranked by search visits. The value bar is the model evaluation, not a calibrated tournament win probability.';return}
+  catch(err){document.getElementById('engineStatus').textContent='Neural engine connection failed: '+err.message;}
+ }
+ const ranked=rankActions().slice(0,5),base=winChanceFromBlueScore(evaluate(state,0));setEvalBar(base,'heuristic');
+ document.getElementById('analysis').innerHTML='<strong>Built-in heuristic analysis</strong><br>Positive ratings favor Blue; negative ratings favor Red. Win estimates are illustrative heuristics, not calibrated probabilities. Connect the neural engine server to use the trained model + MCTS.';
+ ranked.forEach((item,i)=>{const b=document.createElement('button');b.className='candidate';const sign=item.rating>0?'+':'';const deltaSign=item.delta>0?'+':'';b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${item.description}</b></span><span class="candidate-score">${sign}${item.rating.toFixed(2)}</span></div><div class="candidate-meta"><span>Blue win estimate ${item.chance.toFixed(1)}%</span><span>${deltaSign}${item.delta.toFixed(1)} percentage points</span></div><div class="candidate-track"><span style="width:${item.chance}%"></span></div>`;b.onclick=()=>play(item.action);box.appendChild(b)});
  if(!ranked.length)box.textContent='No legal moves available.';
 }
+function renderCandidates(moves,blueValue,engineName){
+ const box=document.getElementById('candidates');box.innerHTML='';const blueChance=Math.max(0,Math.min(100,(blueValue+1)*50));setEvalBar(blueChance,engineName);
+ const rootSideValue=state.turn===0?blueValue:-blueValue,rootChance=(rootSideValue+1)*50;
+ moves.slice(0,5).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const chance=Math.max(0,Math.min(100,(m.q+1)*50));const sign=m.q>0?'+':'';const delta=chance-rootChance,deltaText=(delta>0?'+':'')+delta.toFixed(1)+' pp';b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${sign}${m.q.toFixed(2)}</span></div><div class="candidate-meta"><span>Rough win estimate ${chance.toFixed(1)}% · ${deltaText}</span><span>${m.visits} visits</span></div><div class="candidate-track"><span style="width:${chance}%"></span></div>`;b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
+}
+
 function snapshot(){history.push({p:state.p.map(p=>p.slice()),walls:state.walls.slice(),h:new Set(state.h),v:new Set(state.v),turn:state.turn,depth:state.depth})}
 function runAiTurn(){
  if(document.getElementById('gameMode').value!=='ai'||state.turn!==1||busy||winner(state)!==-1)return;
- busy=true;draw();setTimeout(()=>{
-  const ranked=rankActions(), result=ranked[0];
-  if(result){const description=actionText(result.action);snapshot();state=apply(state,result.action);document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${description}<br>Rating ${result.rating>=0?'+':''}${result.rating.toFixed(2)} · heuristic Blue win estimate ${result.chance.toFixed(1)}%.`}
-  busy=false;draw();if(winner(state)!==-1)showWinner();
- },180);
+ busy=true;draw();setTimeout(async()=>{
+  let result=null;
+  if(engineUrl()){
+   try{const data=await callNeural('/move');if(data.action)result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50};document.getElementById('engineStatus').textContent='Connected · neural MCTS active ('+(data.simulations||'')+' simulations).';}
+   catch(err){document.getElementById('engineStatus').textContent='Neural engine unavailable: '+err.message+' · Using built-in heuristic for this move.';}
+  }
+  if(!result){const ranked=rankActions();const r=ranked[0];if(r)result={action:r.action,description:actionText(r.action),rating:r.rating,chance:r.chance}}
+  if(result){snapshot();state=apply(state,result.action);document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${result.description}<br>Engine value ${result.rating>=0?'+':''}${Number(result.rating).toFixed(2)} · estimated Blue chance ${Number(result.chance).toFixed(1)}%.`}
+  busy=false;draw();if(winner(state)!==-1)showWinner();else if(engineUrl()&&document.getElementById('gameMode').value==='ai'){showAnalysis()}else setEvalBar(winChanceFromBlueScore(evaluate(state,0)),'heuristic');
+ },80);
 }
+
 function play(a){
  if(busy||winner(state)!==-1)return;
  snapshot();state=apply(state,a);recommendation=null;draw();
@@ -97,10 +115,11 @@ canvas.addEventListener('click',clickBoard);window.addEventListener('resize',dra
 document.getElementById('moveMode').onclick=()=>setMode('move');document.getElementById('wallMode').onclick=()=>setMode('wall');document.getElementById('horizontal').onclick=()=>setOrient('h');document.getElementById('vertical').onclick=()=>setOrient('v');
 function setMode(m){mode=m;document.getElementById('moveMode').classList.toggle('active',m==='move');document.getElementById('wallMode').classList.toggle('active',m==='wall');document.getElementById('hint').textContent=m==='move'?'Click a green-marked square to move.':'Click a wall anchor near the square where you want to place the barrier.';draw()}
 function setOrient(o){orient=o;document.getElementById('horizontal').classList.toggle('active',o==='h');document.getElementById('vertical').classList.toggle('active',o==='v')}
-document.getElementById('recommend').onclick=()=>{const r=rankActions()[0];if(!r)return;recommendation=r.action;draw();document.getElementById('analysis').innerHTML=`<strong>Best suggestion for ${state.turn===0?'Blue':'Red'}:</strong><br>${actionText(r.action)}<br>Rating ${r.rating>=0?'+':''}${r.rating.toFixed(2)} · heuristic Blue win estimate ${r.chance.toFixed(1)}%.`;};
-document.getElementById('analyze').onclick=showAnalysis;
+document.getElementById('recommend').onclick=async()=>{await showAnalysis();const r=rankActions()[0];if(r){recommendation=r.action;draw();}};
+document.getElementById('analyze').onclick=()=>{showAnalysis()};
+document.getElementById('saveEngine').onclick=()=>{document.getElementById('engineStatus').textContent=engineUrl()?'Engine address saved for this page session. Click Analyze to test the connection.':'Enter the engine service URL first.';};
 document.getElementById('gameMode').onchange=()=>{recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Analyze the current position or continue playing.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
 document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(document.getElementById('gameMode').value==='ai'&&state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last move undone.';document.getElementById('candidates').innerHTML='';draw()};
 document.getElementById('restart').onclick=()=>{state=fresh();history=[];busy=false;recommendation=null;document.getElementById('analysis').textContent='New game started. Your move.';draw()};
-state=fresh();setOrient('h');draw();
+state=fresh();setOrient('h');document.getElementById('engineUrl').value='';setEvalBar(50,'heuristic');draw();
 })();
