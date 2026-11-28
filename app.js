@@ -63,7 +63,7 @@ function rankActions(){
 async function showAnalysis(){
  const box=document.getElementById('candidates');box.innerHTML='';document.getElementById('analysis').textContent='Analyzing position…';
  if(engineUrl()){
-  try{const data=await callNeural('/analyze');renderCandidates(data.moves||[],data.blue_value,data.engine||'Neural MCTS');renderPolicy(data.policy||[]);recommendation=data.moves?.[0]?.action||data.policy?.[0]?.action||null;draw();document.getElementById('analysis').innerHTML='<strong>Neural network + Monte Carlo Tree Search</strong><br>Candidate moves are ranked by search visits. The value bar is the model evaluation, not a calibrated tournament win probability.';return}
+  try{const data=await callNeural('/analyze');renderCandidates(data.moves||[],data.blue_value,data.engine||'Neural MCTS');renderPolicy(data.policy||[]);recommendation=data.moves?.[0]?.action||data.policy?.[0]?.action||null;draw();document.getElementById('analysis').innerHTML='<strong>Neural network + Monte Carlo Tree Search</strong><br>Candidate moves are ranked using both route impact and neural search results. Route advantage estimates how much an action improves your path relative to the opponent's.';return}
   catch(err){document.getElementById('engineStatus').textContent='Neural engine connection failed: '+err.message;}
  }
  const ranked=rankActions().slice(0,5),base=winChanceFromBlueScore(evaluate(state,0));recommendation=ranked[0]?.action||null;setEvalBar(base,'heuristic');
@@ -121,7 +121,7 @@ function runAiTurn(){
   if(result){
    if(result.analysis){
     renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS',false);renderPolicy(result.analysis.policy||[],false);
-    document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing the candidate ranking from the search that selected this move.';
+    document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing route-aware defensive and offensive rankings, with neural search information where available.';
    }
    snapshot();state=apply(state,result.action);
    if(!result.analysis)document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${result.description}<br>Engine value ${result.rating>=0?'+':''}${Number(result.rating).toFixed(2)} · estimated Blue chance ${Number(result.chance).toFixed(1)}%.`;
