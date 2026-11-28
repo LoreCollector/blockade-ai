@@ -71,15 +71,15 @@ async function showAnalysis(){
  ranked.forEach((item,i)=>{const b=document.createElement('button');b.className='candidate';const sign=item.rating>0?'+':'';const deltaSign=item.delta>0?'+':'';b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${item.description}</b></span><span class="candidate-score">${sign}${item.rating.toFixed(2)}</span></div><div class="candidate-meta"><span>Blue win estimate ${item.chance.toFixed(1)}%</span><span>${deltaSign}${item.delta.toFixed(1)} percentage points</span></div><div class="candidate-track"><span style="width:${item.chance}%"></span></div>`;b.onclick=()=>play(item.action);box.appendChild(b)});
  if(!ranked.length)box.textContent='No legal moves available.';
 }
-function renderCandidates(moves,blueValue,engineName){
+function renderCandidates(moves,blueValue,engineName,allowPlay=true){
  const box=document.getElementById('candidates');box.innerHTML='';const blueChance=Math.max(0,Math.min(100,(blueValue+1)*50));setEvalBar(blueChance,engineName);
  const rootSideValue=state.turn===0?blueValue:-blueValue,rootChance=(rootSideValue+1)*50;
- moves.slice(0,5).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const chance=Math.max(0,Math.min(100,(m.q+1)*50));const sign=m.q>0?'+':'';const delta=chance-rootChance,deltaText=(delta>0?'+':'')+delta.toFixed(1)+' pp';b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${sign}${m.q.toFixed(2)}</span></div><div class="candidate-meta"><span>Rough win estimate ${chance.toFixed(1)}% · ${deltaText}</span><span>${m.visits} visits</span></div><div class="candidate-track"><span style="width:${chance}%"></span></div>`;b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
+ moves.slice(0,5).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const chance=Math.max(0,Math.min(100,(m.q+1)*50));const sign=m.q>0?'+':'';const delta=chance-rootChance,deltaText=(delta>0?'+':'')+delta.toFixed(1)+' pp';b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${sign}${m.q.toFixed(2)}</span></div><div class="candidate-meta"><span>Rough win estimate ${chance.toFixed(1)}% · ${deltaText}</span><span>${m.visits} visits</span></div><div class="candidate-track"><span style="width:${chance}%"></span></div>`;b.disabled=!allowPlay;if(allowPlay)b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
 }
 
-function renderPolicy(policy){
+function renderPolicy(policy,allowPlay=true){
  const box=document.getElementById('policyCandidates');box.innerHTML='';
- policy.slice(0,20).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const pct=(Math.max(0,m.prior)*100).toFixed(2);b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${pct}%</span></div><div class="candidate-track"><span style="width:${Math.min(100,Math.max(0,m.prior*100))}%"></span></div>`;b.title='Neural policy prior before MCTS search';b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
+ policy.slice(0,20).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const pct=(Math.max(0,m.prior)*100).toFixed(2);b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${pct}%</span></div><div class="candidate-track"><span style="width:${Math.min(100,Math.max(0,m.prior*100))}%"></span></div>`;b.title='Neural policy prior before MCTS search';b.disabled=!allowPlay;if(allowPlay)b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
  if(!policy.length)box.textContent='Policy details are unavailable.';
 }
 function snapshot(){history.push({p:state.p.map(p=>p.slice()),walls:state.walls.slice(),h:new Set(state.h),v:new Set(state.v),turn:state.turn,depth:state.depth})}
@@ -120,7 +120,7 @@ function runAiTurn(){
   }
   if(result){
    if(result.analysis){
-    renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS');renderPolicy(result.analysis.policy||[]);
+    renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS',false);renderPolicy(result.analysis.policy||[],false);
     document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing the candidate ranking from the search that selected this move.';
    }
    snapshot();state=apply(state,result.action);
