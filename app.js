@@ -49,7 +49,7 @@ function setEvalBar(blueChance,source='heuristic'){
  document.getElementById('evalBlue').style.height=p+'%';document.getElementById('evalRed').style.height=(100-p)+'%';
  document.getElementById('evalLabel').textContent=(p>=55?'Blue +'+(p-50).toFixed(0):p<=45?'Red +'+(50-p).toFixed(0):'Even position')+' · '+source;
 }
-async function callNeural(endpoint,timeoutMs=25000){const url=engineUrl();if(!url)throw new Error('No neural engine server address has been saved.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(url+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:serialState()}),signal:controller.signal});if(!response.ok)throw new Error('Engine server returned HTTP '+response.status);return await response.json()}catch(err){if(err.name==='AbortError')throw new Error('Neural engine timed out after '+Math.round(timeoutMs/1000)+' seconds');throw err}finally{clearTimeout(timer)}}
+async function callNeural(endpoint,timeoutMs=25000){const url=engineUrl();if(!url)throw new Error('No neural engine server address has been saved.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(url+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:serialState(),simulations:Number(document.getElementById('simulations').value)}),signal:controller.signal});if(!response.ok)throw new Error('Engine server returned HTTP '+response.status);return await response.json()}catch(err){if(err.name==='AbortError')throw new Error('Neural engine timed out after '+Math.round(timeoutMs/1000)+' seconds');throw err}finally{clearTimeout(timer)}}
 
 function rankActions(){
  const actions=legalActions(state), base=winChanceFromBlueScore(evaluate(state,0));
@@ -63,7 +63,7 @@ function rankActions(){
 async function showAnalysis(){
  const box=document.getElementById('candidates');box.innerHTML='';document.getElementById('analysis').textContent='Analyzing position…';
  if(engineUrl()){
-  try{const data=await callNeural('/analyze');renderCandidates(data.moves||[],data.blue_value,data.engine||'Neural MCTS');document.getElementById('analysis').innerHTML='<strong>Neural network + Monte Carlo Tree Search</strong><br>Candidate moves are ranked by search visits. The value bar is the model evaluation, not a calibrated tournament win probability.';return}
+  try{const data=await callNeural('/analyze');renderCandidates(data.moves||[],data.blue_value,data.engine||'Neural MCTS');renderPolicy(data.policy||[]);document.getElementById('analysis').innerHTML='<strong>Neural network + Monte Carlo Tree Search</strong><br>Candidate moves are ranked by search visits. The value bar is the model evaluation, not a calibrated tournament win probability.';return}
   catch(err){document.getElementById('engineStatus').textContent='Neural engine connection failed: '+err.message;}
  }
  const ranked=rankActions().slice(0,5),base=winChanceFromBlueScore(evaluate(state,0));setEvalBar(base,'heuristic');
@@ -77,6 +77,11 @@ function renderCandidates(moves,blueValue,engineName){
  moves.slice(0,5).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const chance=Math.max(0,Math.min(100,(m.q+1)*50));const sign=m.q>0?'+':'';const delta=chance-rootChance,deltaText=(delta>0?'+':'')+delta.toFixed(1)+' pp';b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${sign}${m.q.toFixed(2)}</span></div><div class="candidate-meta"><span>Rough win estimate ${chance.toFixed(1)}% · ${deltaText}</span><span>${m.visits} visits</span></div><div class="candidate-track"><span style="width:${chance}%"></span></div>`;b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
 }
 
+function renderPolicy(policy){
+ const box=document.getElementById('policyCandidates');box.innerHTML='';
+ policy.slice(0,20).forEach((m,i)=>{const b=document.createElement('button');b.className='candidate';const pct=(Math.max(0,m.prior)*100).toFixed(2);b.innerHTML=`<div class="candidate-top"><span><span class="candidate-rank">${i+1}.</span> <b>${m.description}</b></span><span class="candidate-score">${pct}%</span></div><div class="candidate-track"><span style="width:${Math.min(100,Math.max(0,m.prior*100))}%"></span></div>`;b.title='Neural policy prior before MCTS search';b.onclick=()=>{if(m.action)play(m.action)};box.appendChild(b)});
+ if(!policy.length)box.textContent='Policy details are unavailable.';
+}
 function snapshot(){history.push({p:state.p.map(p=>p.slice()),walls:state.walls.slice(),h:new Set(state.h),v:new Set(state.v),turn:state.turn,depth:state.depth})}
 function aiControlsTurn(gameMode,turn){
  return gameMode==='aiai'||(gameMode==='ai'&&turn===1);
@@ -115,7 +120,7 @@ function runAiTurn(){
   }
   if(result){
    if(result.analysis){
-    renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS');
+    renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS');renderPolicy(result.analysis.policy||[]);
     document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing the candidate ranking from the search that selected this move.';
    }
    snapshot();state=apply(state,result.action);
@@ -154,7 +159,8 @@ document.getElementById('recommend').onclick=async()=>{await showAnalysis();cons
 document.getElementById('analyze').onclick=()=>{showAnalysis()};
 document.getElementById('flipBoard').onclick=()=>{boardFlipped=!boardFlipped;draw();document.getElementById('flipBoard').classList.toggle('active',boardFlipped)};
 document.getElementById('toggleAnalysis').onclick=()=>{const panel=document.getElementById('analysisPanel');panel.classList.toggle('collapsed');document.getElementById('toggleAnalysis').textContent=panel.classList.contains('collapsed')?'Show analysis':'Hide analysis'};
-document.getElementById('gameMode').onchange=()=>{aiRequestId++;busy=false;aiPaused=false;document.getElementById('pauseAi').textContent='Pause AI';recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Human controls are available for any side not assigned to AI.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
+document.getElementById('gameMode').onchange=()=>{aiRequestId++;busy=false;aiPaused=false;document.getElementById('pauseAi').textContent='Pause AI';recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Human controls are available for any side not assigned to AI.';document.getElementById('candidates').innerHTML='';document.getElementById('policyCandidates').innerHTML='';draw();runAiTurn();};
+document.getElementById('simulations').oninput=()=>{document.getElementById('simulationValue').textContent=document.getElementById('simulations').value};
 document.getElementById('pauseAi').onclick=()=>{aiPaused=!aiPaused;document.getElementById('pauseAi').textContent=aiPaused?'Resume AI':'Pause AI';if(aiPaused){aiRequestId++;busy=false;document.getElementById('analysis').textContent='AI play paused. The current board is ready to inspect.';draw()}else{draw();runAiTurn()}};
 document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(document.getElementById('gameMode').value==='ai'&&state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last move undone.';document.getElementById('candidates').innerHTML='';draw()};
 document.getElementById('restart').onclick=()=>{aiRequestId++;state=fresh();history=[];busy=false;aiPaused=false;document.getElementById('pauseAi').textContent='Pause AI';recommendation=null;document.getElementById('analysis').textContent='New game started.';draw();runAiTurn()};
