@@ -1,4 +1,4 @@
-# Blockade AI — Browser Edition v0.10
+# Blockade AI — Browser Edition v0.11
 
 This is a static GitHub Pages website. The standard game remains 9×8 with 8 walls per player.
 
@@ -30,3 +30,10 @@ GitHub Pages publishes these repository changes automatically. If the old versio
 - Added an adjustable MCTS simulation slider (8–128 per request).
 - Added a separate top-20 neural policy list, distinct from the MCTS search candidates.
 - Added a tactical safety check to avoid moves that leave an opponent's immediate winning pawn move available.
+
+## v0.11 follow-up
+- Added visible gaps between board squares so wall-placement spaces are easier to identify.
+- Wall clicks now target the narrower visible gaps rather than broad areas near gridlines.
+- The best move from the engine's top MCTS candidate is highlighted on the board in a translucent blue tint; the built-in fallback also highlights its top move.
+- Reduced the default search to 8 simulations (adjustable from 4 to 32).
+- Reduced the browser's neural request timeout to 10 seconds; if the engine does not respond in time, the browser uses its built-in legal-move heuristic so play can continue. This fallback is faster but weaker than neural MCTS.
