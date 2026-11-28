@@ -83,12 +83,18 @@ function runAiTurn(){
  busy=true;draw();setTimeout(async()=>{
   let result=null;
   if(engineUrl()){
-   try{const data=await callNeural('/move');if(data.action)result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50};document.getElementById('engineStatus').textContent='Connected · neural MCTS active ('+(data.simulations||'')+' simulations).';}
+   try{const data=await callNeural('/move');if(data.action)result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50,analysis:data};document.getElementById('engineStatus').textContent='Connected · neural MCTS active ('+(data.simulations||'')+' simulations).';}
    catch(err){document.getElementById('engineStatus').textContent='Neural engine unavailable: '+err.message+' · Using built-in heuristic for this move.';}
   }
   if(!result){const ranked=rankActions();const r=ranked[0];if(r)result={action:r.action,description:actionText(r.action),rating:r.rating,chance:r.chance}}
-  if(result){snapshot();state=apply(state,result.action);document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${result.description}<br>Engine value ${result.rating>=0?'+':''}${Number(result.rating).toFixed(2)} · estimated Blue chance ${Number(result.chance).toFixed(1)}%.`}
-  busy=false;draw();if(winner(state)!==-1)showWinner();else showAnalysis();
+  if(result){
+   // Keep the ranked candidates from the same search that selected the AI move.
+   // This avoids immediately launching a second full MCTS search.
+   if(result.analysis){renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS');document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing the candidate ranking from the search that selected this move.';}
+   snapshot();state=apply(state,result.action);
+   if(!result.analysis)document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${result.description}<br>Engine value ${result.rating>=0?'+':''}${Number(result.rating).toFixed(2)} · estimated Blue chance ${Number(result.chance).toFixed(1)}%.`;
+  }
+  busy=false;draw();if(winner(state)!==-1)showWinner();
  },80);
 }
 
