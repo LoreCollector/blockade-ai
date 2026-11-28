@@ -18,7 +18,7 @@ main{max-width:1180px;margin:auto;padding:12px 24px 32px;display:grid;grid-templ
 </style>
 </head>
 <body>
-<header><div><h1>Blockade <span style="color:var(--blue)">AI</span></h1><div class="sub">Standard 1v1 · 9 × 8 board · 8 walls per player</div></div><div class="version">BROWSER EDITION v0.9</div></header>
+<header><div><h1>Blockade <span style="color:var(--blue)">AI</span></h1><div class="sub">Standard 1v1 · 9 × 8 board · 8 walls per player</div></div><div class="version">BROWSER EDITION v0.10</div></header>
 <main>
 <section class="card board-card"><div class="board-top"><div class="turn" id="turnLabel">Your turn · <b>Player 1</b></div><span class="pill" id="gameState">Ready</span></div><div class="board-tools"><button class="btn" id="flipBoard">⇅ Flip board</button><button class="btn" id="toggleAnalysis">Hide analysis</button></div><div class="board-area"><div class="eval-rail" aria-label="Blue and Red advantage"><div class="eval-red" id="evalRed"></div><div class="eval-blue" id="evalBlue"></div><div class="eval-mid"></div></div><div class="board-wrap"><canvas id="board" aria-label="Interactive Blockade board"></canvas></div></div><div class="eval-caption"><span>Red advantage</span><strong id="evalLabel">Even position</strong><span>Blue advantage</span></div></section>
 <aside class="side">
@@ -29,6 +29,6 @@ main{max-width:1180px;margin:auto;padding:12px 24px 32px;display:grid;grid-templ
 <section class="card section"><h2>Neural engine</h2><p class="small" id="engineStatus">Connecting to the Blockade neural engine…</p></section>
 </aside>
 </main>
-<div class="footer">Blockade Browser v0.9 · Neural MCTS analysis and game controls. Neural inference requires the companion Python engine service; the transferred Quoridor model is not yet fine-tuned on Blockade.</div>
+<div class="footer">Blockade Browser v0.10 · Neural MCTS analysis and game controls. Neural inference requires the companion Python engine service; the transferred Quoridor model is not yet fine-tuned on Blockade.</div>
 <script src="app.js"></script>
 </body></html>
