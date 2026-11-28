@@ -1,4 +1,4 @@
-# Blockade AI — Browser Edition v0.9
+# Blockade AI — Browser Edition v0.10
 
 This is a static GitHub Pages website. The standard game remains 9×8 with 8 walls per player.
 
@@ -21,3 +21,12 @@ GitHub Pages publishes these repository changes automatically. If the old versio
 - Neural `/move` responses now include the ranked candidates from the same MCTS search.
 - The API reuses the root value produced by MCTS rather than running an extra neural-network inference.
 - The browser displays the move-analysis results returned with the AI decision instead of immediately launching another full search.
+
+## v0.10 follow-up
+- Added a request timeout so a stalled Render response falls back to the built-in legal-move selector.
+- Validate engine-returned moves against the current legal action list before applying them.
+- Added pause/resume for automatic AI play.
+- Added direct wall placement by clicking close to a board gridline.
+- Added an adjustable MCTS simulation slider (8–128 per request).
+- Added a separate top-20 neural policy list, distinct from the MCTS search candidates.
+- Added a tactical safety check to avoid moves that leave an opponent's immediate winning pawn move available.
