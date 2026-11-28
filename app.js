@@ -2,7 +2,7 @@
 'use strict';
 const W=9,H=8,DIRS=[[0,1],[0,-1],[-1,0],[1,0],[-1,1],[1,1],[-1,-1],[1,-1]];
 const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');
-let state,history=[],mode='move',orient='h',busy=false,recommendation=null,boardFlipped=false;
+let state,history=[],mode='move',orient='h',busy=false,recommendation=null,boardFlipped=false,aiPaused=false;
 const key=(x,y)=>`${x},${y}`;
 function fresh(){return {p:[[4,0],[4,7]],walls:[8,8],h:new Set(),v:new Set(),turn:0,depth:0}}
 function edgeBlocked(s,x,y,dx,dy){
@@ -49,7 +49,7 @@ function setEvalBar(blueChance,source='heuristic'){
  document.getElementById('evalBlue').style.height=p+'%';document.getElementById('evalRed').style.height=(100-p)+'%';
  document.getElementById('evalLabel').textContent=(p>=55?'Blue +'+(p-50).toFixed(0):p<=45?'Red +'+(50-p).toFixed(0):'Even position')+' · '+source;
 }
-async function callNeural(endpoint){const url=engineUrl();if(!url)throw new Error('No neural engine server address has been saved.');const response=await fetch(url+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:serialState()})});if(!response.ok)throw new Error('Engine server returned HTTP '+response.status);return await response.json()}
+async function callNeural(endpoint,timeoutMs=25000){const url=engineUrl();if(!url)throw new Error('No neural engine server address has been saved.');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(url+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:serialState()}),signal:controller.signal});if(!response.ok)throw new Error('Engine server returned HTTP '+response.status);return await response.json()}catch(err){if(err.name==='AbortError')throw new Error('Neural engine timed out after '+Math.round(timeoutMs/1000)+' seconds');throw err}finally{clearTimeout(timer)}}
 
 function rankActions(){
  const actions=legalActions(state), base=winChanceFromBlueScore(evaluate(state,0));
@@ -84,7 +84,7 @@ function aiControlsTurn(gameMode,turn){
 let aiRequestId=0;
 function runAiTurn(){
  const gameMode=document.getElementById('gameMode').value;
- if(!aiControlsTurn(gameMode,state.turn)||busy||winner(state)!==-1)return;
+ if(aiPaused||!aiControlsTurn(gameMode,state.turn)||busy||winner(state)!==-1)return;
  const requestId=++aiRequestId, requestedTurn=state.turn;
  busy=true;draw();
  setTimeout(async()=>{
@@ -93,7 +93,7 @@ function runAiTurn(){
    if(engineUrl()){
     try{
      const data=await callNeural('/move');
-     if(data.action)result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50,analysis:data};
+     if(data.action){const legal=legalActions(state).some(a=>a.t===data.action.t&&(a.t==='p'?a.d.join(',')===(data.action.d||[]).join(','):a.x===data.action.x&&a.y===data.action.y&&a.o===data.action.o));if(!legal)throw new Error('Engine returned an illegal or malformed action');result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50,analysis:data}}
      document.getElementById('engineStatus').textContent='Connected · neural MCTS active ('+(data.simulations||'')+' simulations).';
     }catch(err){
      document.getElementById('engineStatus').textContent='Neural engine unavailable: '+err.message+' · Using built-in heuristic for this move.';
@@ -145,7 +145,7 @@ function draw(){const dpr=window.devicePixelRatio||1,rect=canvas.getBoundingClie
  state.p.forEach((p,i)=>{const [x,y]=p,py=boardFlipped?y:H-1-y;ctx.beginPath();ctx.fillStyle=i===0?'#2785d4':'#e65d65';ctx.arc((x+.5)*cw,(py+.5)*ch,Math.min(cw,ch)*.29,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#ffffff';ctx.font=`700 ${Math.max(11,Math.min(cw,ch)*.22)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(state.walls[i]),(x+.5)*cw,(py+.5)*ch)});
  document.getElementById('p1walls').innerHTML=`${state.walls[0]} <span class="small">walls</span>`;document.getElementById('p2walls').innerHTML=`${state.walls[1]} <span class="small">walls</span>`;const gm=document.getElementById('gameMode').value;document.getElementById('turnLabel').innerHTML=winner(state)!==-1?'Game finished':busy?'AI thinking':gm==='local'?(state.turn===0?'Player 1 · <b style="color:var(--blue)">Blue to move</b>':'Player 2 · <b style="color:var(--red)">Red to move</b>'):gm==='aiai'?'AI vs AI · '+(state.turn===0?'Blue':'Red')+' to move':(state.turn===0?'Your turn · <b style="color:var(--blue)">Player 1</b>':'AI thinking · <b style="color:var(--red)">Player 2</b>');document.getElementById('gameState').textContent=busy?'AI thinking':`Turn ${Math.floor(state.depth/2)+1}`;document.getElementById('undo').disabled=!history.length||busy;document.getElementById('recommend').disabled=busy||winner(state)!==-1;document.getElementById('analyze').disabled=busy||winner(state)!==-1;
 }
-function clickBoard(e){const gm=document.getElementById('gameMode').value;if(busy||(gm==='ai'&&state.turn===1)||gm==='aiai'||winner(state)!==-1)return;const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),row=Math.floor((e.clientY-r.top)/r.height*H),y=boardFlipped?row:H-1-row;if(mode==='move'){const a=legalActions(state).find(a=>a.t==='p'&&dest(state,a.d).join(',')===`${x},${y}`);if(a)play(a)}else{const a={t:'w',x,y,o:orient};if(wallLegal(state,x,y,orient))play(a);else document.getElementById('analysis').textContent='That wall position is not legal. Try another anchor.'}}
+function clickBoard(e){const gm=document.getElementById('gameMode').value;if(busy||(gm==='ai'&&state.turn===1)||gm==='aiai'||winner(state)!==-1)return;const r=canvas.getBoundingClientRect(),lx=e.clientX-r.left,ly=e.clientY-r.top,cw=r.width/W,ch=r.height/H;const col=Math.max(0,Math.min(W-1,Math.floor(lx/cw))),row=Math.max(0,Math.min(H-1,Math.floor(ly/ch))),y=boardFlipped?row:H-1-row;const horizontalBoundary=Math.round(ly/ch),verticalBoundary=Math.round(lx/cw),dh=Math.abs(ly/ch-horizontalBoundary),dv=Math.abs(lx/cw-verticalBoundary);if(horizontalBoundary>0&&horizontalBoundary<H&&dh<0.28&&dh<=dv){const wy=boardFlipped?horizontalBoundary-1:H-1-horizontalBoundary,wx=Math.max(0,Math.min(W-2,col)),a={t:'w',x:wx,y:wy,o:'h'};if(wallLegal(state,wx,wy,'h')){play(a);return}}if(verticalBoundary>0&&verticalBoundary<W&&dv<0.28&&dv<dh){const wx=verticalBoundary-1,wy=boardFlipped?row:H-2-row,a={t:'w',x:wx,y:wy,o:'v'};if(wallLegal(state,wx,wy,'v')){play(a);return}}if(mode==='move'){const a=legalActions(state).find(a=>a.t==='p'&&dest(state,a.d).join(',')===`${col},${y}`);if(a)play(a)}else{const a={t:'w',x:col,y,o:orient};if(wallLegal(state,col,y,orient))play(a);else document.getElementById('analysis').textContent='That wall position is not legal. Try another anchor.'}}
 canvas.addEventListener('click',clickBoard);window.addEventListener('resize',draw);
 document.getElementById('moveMode').onclick=()=>setMode('move');document.getElementById('wallMode').onclick=()=>setMode('wall');document.getElementById('horizontal').onclick=()=>setOrient('h');document.getElementById('vertical').onclick=()=>setOrient('v');
 function setMode(m){mode=m;document.getElementById('moveMode').classList.toggle('active',m==='move');document.getElementById('wallMode').classList.toggle('active',m==='wall');document.getElementById('hint').textContent=m==='move'?'Click a green-marked square to move.':'Click a wall anchor near the square where you want to place the barrier.';draw()}
@@ -154,8 +154,9 @@ document.getElementById('recommend').onclick=async()=>{await showAnalysis();cons
 document.getElementById('analyze').onclick=()=>{showAnalysis()};
 document.getElementById('flipBoard').onclick=()=>{boardFlipped=!boardFlipped;draw();document.getElementById('flipBoard').classList.toggle('active',boardFlipped)};
 document.getElementById('toggleAnalysis').onclick=()=>{const panel=document.getElementById('analysisPanel');panel.classList.toggle('collapsed');document.getElementById('toggleAnalysis').textContent=panel.classList.contains('collapsed')?'Show analysis':'Hide analysis'};
-document.getElementById('gameMode').onchange=()=>{aiRequestId++;busy=false;recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Human controls are available for any side not assigned to AI.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
+document.getElementById('gameMode').onchange=()=>{aiRequestId++;busy=false;aiPaused=false;document.getElementById('pauseAi').textContent='Pause AI';recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Human controls are available for any side not assigned to AI.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
+document.getElementById('pauseAi').onclick=()=>{aiPaused=!aiPaused;document.getElementById('pauseAi').textContent=aiPaused?'Resume AI':'Pause AI';if(aiPaused){aiRequestId++;busy=false;document.getElementById('analysis').textContent='AI play paused. The current board is ready to inspect.';draw()}else{draw();runAiTurn()}};
 document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(document.getElementById('gameMode').value==='ai'&&state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last move undone.';document.getElementById('candidates').innerHTML='';draw()};
-document.getElementById('restart').onclick=()=>{state=fresh();history=[];busy=false;recommendation=null;document.getElementById('analysis').textContent='New game started.';draw();runAiTurn()};
+document.getElementById('restart').onclick=()=>{aiRequestId++;state=fresh();history=[];busy=false;aiPaused=false;document.getElementById('pauseAi').textContent='Pause AI';recommendation=null;document.getElementById('analysis').textContent='New game started.';draw();runAiTurn()};
 state=fresh();setOrient('h');setEvalBar(50,'heuristic');document.getElementById('engineStatus').textContent='Neural engine: '+engineUrl();draw();
 })();
