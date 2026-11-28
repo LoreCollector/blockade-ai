@@ -78,27 +78,54 @@ function renderCandidates(moves,blueValue,engineName){
 }
 
 function snapshot(){history.push({p:state.p.map(p=>p.slice()),walls:state.walls.slice(),h:new Set(state.h),v:new Set(state.v),turn:state.turn,depth:state.depth})}
+function aiControlsTurn(gameMode,turn){
+ return gameMode==='aiai'||(gameMode==='ai'&&turn===1);
+}
+let aiRequestId=0;
 function runAiTurn(){
  const gameMode=document.getElementById('gameMode').value;
- if((gameMode==='ai'&&state.turn!==1)||(gameMode!=='ai'&&gameMode!=='aiai')||busy||winner(state)!==-1)return;
- busy=true;draw();setTimeout(async()=>{
+ if(!aiControlsTurn(gameMode,state.turn)||busy||winner(state)!==-1)return;
+ const requestId=++aiRequestId, requestedTurn=state.turn;
+ busy=true;draw();
+ setTimeout(async()=>{
   let result=null;
-  if(engineUrl()){
-   try{const data=await callNeural('/move');if(data.action)result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50,analysis:data};document.getElementById('engineStatus').textContent='Connected · neural MCTS active ('+(data.simulations||'')+' simulations).';}
-   catch(err){document.getElementById('engineStatus').textContent='Neural engine unavailable: '+err.message+' · Using built-in heuristic for this move.';}
+  try{
+   if(engineUrl()){
+    try{
+     const data=await callNeural('/move');
+     if(data.action)result={action:data.action,description:data.description,rating:data.q||0,chance:((data.q||0)+1)*50,analysis:data};
+     document.getElementById('engineStatus').textContent='Connected · neural MCTS active ('+(data.simulations||'')+' simulations).';
+    }catch(err){
+     document.getElementById('engineStatus').textContent='Neural engine unavailable: '+err.message+' · Using built-in heuristic for this move.';
+    }
+   }
+   if(!result){
+    const ranked=rankActions(),r=ranked[0];
+    if(r)result={action:r.action,description:actionText(r.action),rating:r.rating,chance:r.chance};
+   }
+  }catch(err){
+   document.getElementById('engineStatus').textContent='AI move failed: '+err.message;
   }
-  if(!result){const ranked=rankActions();const r=ranked[0];if(r)result={action:r.action,description:actionText(r.action),rating:r.rating,chance:r.chance}}
+  // A mode change invalidates any request already in flight. Never let an
+  // old AI response make a move after control has been returned to a human.
+  if(requestId!==aiRequestId)return;
+  const currentMode=document.getElementById('gameMode').value;
+  if(state.turn!==requestedTurn||!aiControlsTurn(currentMode,state.turn)){
+   busy=false;draw();return;
+  }
   if(result){
-   // Keep the ranked candidates from the same search that selected the AI move.
-   // This avoids immediately launching a second full MCTS search.
-   if(result.analysis){renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS');document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing the candidate ranking from the search that selected this move.';}
+   if(result.analysis){
+    renderCandidates(result.analysis.moves||[],result.analysis.blue_value,result.analysis.engine||'Neural MCTS');
+    document.getElementById('analysis').innerHTML='<strong>AI move selected using neural MCTS</strong><br>Showing the candidate ranking from the search that selected this move.';
+   }
    snapshot();state=apply(state,result.action);
    if(!result.analysis)document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${result.description}<br>Engine value ${result.rating>=0?'+':''}${Number(result.rating).toFixed(2)} · estimated Blue chance ${Number(result.chance).toFixed(1)}%.`;
   }
-  busy=false;draw();if(winner(state)!==-1)showWinner();else if(document.getElementById('gameMode').value==='aiai')runAiTurn();
+  busy=false;draw();
+  if(winner(state)!==-1)showWinner();
+  else if(aiControlsTurn(document.getElementById('gameMode').value,state.turn))runAiTurn();
  },80);
 }
-
 function play(a){
  if(busy||winner(state)!==-1)return;
  snapshot();state=apply(state,a);recommendation=null;draw();
@@ -127,7 +154,7 @@ document.getElementById('recommend').onclick=async()=>{await showAnalysis();cons
 document.getElementById('analyze').onclick=()=>{showAnalysis()};
 document.getElementById('flipBoard').onclick=()=>{boardFlipped=!boardFlipped;draw();document.getElementById('flipBoard').classList.toggle('active',boardFlipped)};
 document.getElementById('toggleAnalysis').onclick=()=>{const panel=document.getElementById('analysisPanel');panel.classList.toggle('collapsed');document.getElementById('toggleAnalysis').textContent=panel.classList.contains('collapsed')?'Show analysis':'Hide analysis'};
-document.getElementById('gameMode').onchange=()=>{recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Analyze the current position or continue playing.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
+document.getElementById('gameMode').onchange=()=>{aiRequestId++;busy=false;recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Human controls are available for any side not assigned to AI.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
 document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(document.getElementById('gameMode').value==='ai'&&state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last move undone.';document.getElementById('candidates').innerHTML='';draw()};
 document.getElementById('restart').onclick=()=>{state=fresh();history=[];busy=false;recommendation=null;document.getElementById('analysis').textContent='New game started.';draw();runAiTurn()};
 state=fresh();setOrient('h');setEvalBar(50,'heuristic');document.getElementById('engineStatus').textContent='Neural engine: '+engineUrl();draw();
