@@ -2,7 +2,7 @@
 'use strict';
 const W=9,H=8,DIRS=[[0,1],[0,-1],[-1,0],[1,0],[-1,1],[1,1],[-1,-1],[1,-1]];
 const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');
-let state,history=[],mode='move',orient='h',busy=false,recommendation=null;
+let state,history=[],mode='move',orient='h',busy=false,recommendation=null,boardFlipped=false;
 const key=(x,y)=>`${x},${y}`;
 function fresh(){return {p:[[4,0],[4,7]],walls:[8,8],h:new Set(),v:new Set(),turn:0,depth:0}}
 function edgeBlocked(s,x,y,dx,dy){
@@ -42,7 +42,7 @@ function actionText(a){
  return `Place a vertical wall to the left of squares (row ${topRow+1}, column ${rightCol}) and (row ${bottomRow+1}, column ${rightCol})`;
 }
 function winChanceFromBlueScore(score){return 100/(1+Math.exp(-score/4.8))}
-function engineUrl(){return (document.getElementById('engineUrl').value||'').trim().replace(/\/$/,'')}
+function engineUrl(){return 'https://blockade-neural-engine.onrender.com'}
 function serialState(){return {p:state.p,walls:state.walls,h:[...state.h],v:[...state.v],turn:state.turn,depth:state.depth}}
 function setEvalBar(blueChance,source='heuristic'){
  const p=Math.max(0,Math.min(100,blueChance));
@@ -88,7 +88,7 @@ function runAiTurn(){
   }
   if(!result){const ranked=rankActions();const r=ranked[0];if(r)result={action:r.action,description:actionText(r.action),rating:r.rating,chance:r.chance}}
   if(result){snapshot();state=apply(state,result.action);document.getElementById('analysis').innerHTML=`<strong>AI played:</strong><br>${result.description}<br>Engine value ${result.rating>=0?'+':''}${Number(result.rating).toFixed(2)} · estimated Blue chance ${Number(result.chance).toFixed(1)}%.`}
-  busy=false;draw();if(winner(state)!==-1)showWinner();else if(engineUrl()&&document.getElementById('gameMode').value==='ai'){showAnalysis()}else setEvalBar(winChanceFromBlueScore(evaluate(state,0)),'heuristic');
+  busy=false;draw();if(winner(state)!==-1)showWinner();else showAnalysis();
  },80);
 }
 
@@ -97,6 +97,7 @@ function play(a){
  snapshot();state=apply(state,a);recommendation=null;draw();
  if(winner(state)!==-1){showWinner();return}
  runAiTurn();
+ if(document.getElementById('gameMode').value==='local')showAnalysis();
 }
 function showWinner(){const w=winner(state);document.getElementById('gameState').textContent=`Player ${w+1} wins`;document.getElementById('analysis').innerHTML=`<strong>Player ${w+1} wins!</strong><br>The game is over. Start a new game to play again.`}
 function draw(){const dpr=window.devicePixelRatio||1,rect=canvas.getBoundingClientRect();canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);const cw=rect.width/W,ch=rect.height/H;ctx.clearRect(0,0,rect.width,rect.height);
@@ -107,19 +108,20 @@ function draw(){const dpr=window.devicePixelRatio||1,rect=canvas.getBoundingClie
  if(recommendation&&recommendation.t==='w'){ctx.fillStyle='#e4a93f';if(recommendation.o==='h')ctx.fillRect(recommendation.x*cw+1,(H-1-recommendation.y)*ch-5,2*cw-2,10);else ctx.fillRect((recommendation.x+1)*cw-5,(H-recommendation.y-2)*ch+1,10,2*ch-2)}
  const legal=!busy?legalActions(state).filter(a=>a.t==='p'):[];if(mode==='move')for(const a of legal){const [x,y]=dest(state,a.d);ctx.beginPath();ctx.fillStyle='#51b889';ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.105,0,Math.PI*2);ctx.fill()}
  if(recommendation&&recommendation.t==='p'){const [x,y]=dest(state,recommendation.d);ctx.strokeStyle='#e4a93f';ctx.lineWidth=4;ctx.beginPath();ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.28,0,Math.PI*2);ctx.stroke()}
- state.p.forEach((p,i)=>{const [x,y]=p;ctx.beginPath();ctx.fillStyle=i===0?'#2785d4':'#e65d65';ctx.arc((x+.5)*cw,(H-y-.5)*ch,Math.min(cw,ch)*.29,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.fillStyle='#ffffff88';ctx.arc((x+.5)*cw-cw*.07,(H-y-.5)*ch-ch*.08,Math.min(cw,ch)*.07,0,Math.PI*2);ctx.fill()});
+ state.p.forEach((p,i)=>{const [x,y]=p,py=boardFlipped?y:H-1-y;ctx.beginPath();ctx.fillStyle=i===0?'#2785d4':'#e65d65';ctx.arc((x+.5)*cw,(py+.5)*ch,Math.min(cw,ch)*.29,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#ffffff';ctx.font=`700 ${Math.max(11,Math.min(cw,ch)*.22)}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(state.walls[i]),(x+.5)*cw,(py+.5)*ch)});
  document.getElementById('p1walls').innerHTML=`${state.walls[0]} <span class="small">walls</span>`;document.getElementById('p2walls').innerHTML=`${state.walls[1]} <span class="small">walls</span>`;const local=document.getElementById('gameMode').value==='local';document.getElementById('turnLabel').innerHTML=winner(state)!==-1?'Game finished':busy?'AI thinking':local?(state.turn===0?'Player 1 · <b style="color:var(--blue)">Blue to move</b>':'Player 2 · <b style="color:var(--red)">Red to move</b>'):(state.turn===0?'Your turn · <b style="color:var(--blue)">Player 1</b>':'AI thinking · <b style="color:var(--red)">Player 2</b>');document.getElementById('gameState').textContent=busy?'AI thinking':`Turn ${Math.floor(state.depth/2)+1}`;document.getElementById('undo').disabled=!history.length||busy;document.getElementById('recommend').disabled=busy||winner(state)!==-1;document.getElementById('analyze').disabled=busy||winner(state)!==-1;
 }
-function clickBoard(e){if(busy||(document.getElementById('gameMode').value==='ai'&&state.turn===1)||winner(state)!==-1)return;const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),row=Math.floor((e.clientY-r.top)/r.height*H),y=H-1-row;if(mode==='move'){const a=legalActions(state).find(a=>a.t==='p'&&dest(state,a.d).join(',')===`${x},${y}`);if(a)play(a)}else{const a={t:'w',x,y,o:orient};if(wallLegal(state,x,y,orient))play(a);else document.getElementById('analysis').textContent='That wall position is not legal. Try another anchor.'}}
+function clickBoard(e){if(busy||(document.getElementById('gameMode').value==='ai'&&state.turn===1)||winner(state)!==-1)return;const r=canvas.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*W),row=Math.floor((e.clientY-r.top)/r.height*H),y=boardFlipped?row:H-1-row;if(mode==='move'){const a=legalActions(state).find(a=>a.t==='p'&&dest(state,a.d).join(',')===`${x},${y}`);if(a)play(a)}else{const a={t:'w',x,y,o:orient};if(wallLegal(state,x,y,orient))play(a);else document.getElementById('analysis').textContent='That wall position is not legal. Try another anchor.'}}
 canvas.addEventListener('click',clickBoard);window.addEventListener('resize',draw);
 document.getElementById('moveMode').onclick=()=>setMode('move');document.getElementById('wallMode').onclick=()=>setMode('wall');document.getElementById('horizontal').onclick=()=>setOrient('h');document.getElementById('vertical').onclick=()=>setOrient('v');
 function setMode(m){mode=m;document.getElementById('moveMode').classList.toggle('active',m==='move');document.getElementById('wallMode').classList.toggle('active',m==='wall');document.getElementById('hint').textContent=m==='move'?'Click a green-marked square to move.':'Click a wall anchor near the square where you want to place the barrier.';draw()}
 function setOrient(o){orient=o;document.getElementById('horizontal').classList.toggle('active',o==='h');document.getElementById('vertical').classList.toggle('active',o==='v')}
 document.getElementById('recommend').onclick=async()=>{await showAnalysis();const r=rankActions()[0];if(r){recommendation=r.action;draw();}};
 document.getElementById('analyze').onclick=()=>{showAnalysis()};
-document.getElementById('saveEngine').onclick=()=>{document.getElementById('engineStatus').textContent=engineUrl()?'Engine address saved for this page session. Click Analyze to test the connection.':'Enter the engine service URL first.';};
+document.getElementById('flipBoard').onclick=()=>{boardFlipped=!boardFlipped;draw();document.getElementById('flipBoard').classList.toggle('active',boardFlipped)};
+document.getElementById('toggleAnalysis').onclick=()=>{const panel=document.getElementById('analysisPanel');panel.classList.toggle('collapsed');document.getElementById('toggleAnalysis').textContent=panel.classList.contains('collapsed')?'Show analysis':'Hide analysis'};
 document.getElementById('gameMode').onchange=()=>{recommendation=null;document.getElementById('analysis').textContent='Game mode changed. Analyze the current position or continue playing.';document.getElementById('candidates').innerHTML='';draw();runAiTurn();};
 document.getElementById('undo').onclick=()=>{if(!history.length||busy)return;state=history.pop();if(document.getElementById('gameMode').value==='ai'&&state.turn===1&&history.length)state=history.pop();recommendation=null;document.getElementById('analysis').textContent='Last move undone.';document.getElementById('candidates').innerHTML='';draw()};
 document.getElementById('restart').onclick=()=>{state=fresh();history=[];busy=false;recommendation=null;document.getElementById('analysis').textContent='New game started. Your move.';draw()};
-state=fresh();setOrient('h');document.getElementById('engineUrl').value='';setEvalBar(50,'heuristic');draw();
+state=fresh();setOrient('h');setEvalBar(50,'heuristic');document.getElementById('engineStatus').textContent='Neural engine: '+engineUrl();draw();
 })();
