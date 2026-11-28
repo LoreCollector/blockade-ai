@@ -1,18 +1,17 @@
-# Blockade AI — Browser Edition v0.7
+# Blockade AI — Browser Edition v0.9
 
-This is a static GitHub Pages website. Replace the repository's `index.html` and `app.js` with these files and commit the changes. Keep the same repository and Pages URL.
+This is a static GitHub Pages website. The standard game remains 9×8 with 8 walls per player.
 
-## Changes in v0.7
-- Reworked two-segment wall-edge collision checks and verified both halves of horizontal and vertical walls in both movement directions.
-- Added a mode selector: Play against AI or Two players (local).
-- Added Top 5 move analysis for the player whose turn it is.
-- Candidate ratings use a Blue-positive / Red-negative scale. Win percentages and percentage-point changes are heuristic estimates derived from route distances and remaining walls; they are not calibrated or measured win rates.
-- Wall suggestions now name the two exact squares spanned, using row/column coordinates counted from the top-left of the visible board.
-- Clicking a candidate plays that move. Best-move suggestions highlight the destination or wall.
-- Undo in local two-player mode undoes one move; in AI mode it undoes the previous player/AI turn pair.
+## v0.9 update
+- Added board flip control.
+- Added show/hide control for the analysis panel.
+- Remaining wall counts are now displayed directly on each pawn.
+- Configured the existing Render neural-engine address automatically; no manual URL entry is needed.
+- Analysis refreshes automatically after completed moves.
+- Kept the existing 9×8 rules, New Game, Undo, and game modes.
 
-## Publish updates
-In the existing GitHub repository, upload/replace `index.html`, `app.js`, and `README.md` in the repository root, then commit. GitHub Pages will publish the update at the same URL. If the old version remains cached, hard-refresh with Cmd+Shift+R.
+## Engine notes
+The browser still calls the companion Python neural MCTS service at `https://blockade-neural-engine.onrender.com`. The service's simulation settings are configured separately on Render. This release does not change the neural model, MCTS implementation, or board rules.
 
-## Important limitation
-This browser build still uses a route-distance heuristic, not the PyTorch `best.pt` neural checkpoint or the MCTS implementation. The win-rate display is explicitly an estimate and should not be treated as an actual calibrated probability.
+## Publish
+GitHub Pages publishes these repository changes automatically. If the old version remains cached, hard-refresh with Cmd+Shift+R.
