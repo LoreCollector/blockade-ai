@@ -15,3 +15,9 @@ The browser still calls the companion Python neural MCTS service at `https://blo
 
 ## Publish
 GitHub Pages publishes these repository changes automatically. If the old version remains cached, hard-refresh with Cmd+Shift+R.
+
+## v0.9 follow-up
+- Added AI vs AI self-play mode.
+- Neural `/move` responses now include the ranked candidates from the same MCTS search.
+- The API reuses the root value produced by MCTS rather than running an extra neural-network inference.
+- The browser displays the move-analysis results returned with the AI decision instead of immediately launching another full search.
